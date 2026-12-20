@@ -1,6 +1,6 @@
-# UO Outlands AppImage
+# Ultima Online: Outlands AppImage
 
-A Linux AppImage for [UO Outlands](https://uooutlands.com), a free Ultima Online shard.\
+A Linux AppImage for [Ultima Online: Outlands](https://uooutlands.com), a free Ultima Online shard.\
 On first run it downloads GE Proton and the official Outlands launcher and keeps everything in one self-contained directory.
 
 No manual Wine setup, no scattered files, just run the AppImage and play.
@@ -24,12 +24,12 @@ The default data directory is `~/.local/share/uooutlands/`\
 To use a different location, set `UOOUTLANDS_DATA_DIR` before launch:
 
 ```bash
-UOOUTLANDS_DATA_DIR=/path/to/uooutlands ./UO-Outlands-x86_64.AppImage
+UOOUTLANDS_DATA_DIR=/path/to/uooutlands ./Ultima-Online-Outlands-x86_64.AppImage
 ```
 
 ## Install
 
-Download the latest `UO-Outlands-x86_64.AppImage` from [Releases](https://github.com/Hezkore/uo-outlands-appimage/releases/latest).
+Download the latest `Ultima-Online-Outlands-x86_64.AppImage` from [Releases](https://github.com/Hezkore/uo-outlands-appimage/releases/latest).
 
 <details open>
 <summary>Automatic</summary>
@@ -47,8 +47,8 @@ It handles the desktop entry, icon, and future updates automatically.
 Make the AppImage executable and run it:
 
 ```bash
-chmod +x UO-Outlands-x86_64.AppImage
-./UO-Outlands-x86_64.AppImage
+chmod +x Ultima-Online-Outlands-x86_64.AppImage
+./Ultima-Online-Outlands-x86_64.AppImage
 ```
 
 To make the game appear in your application menu, create `~/.local/share/applications/uooutlands.desktop`, replacing the path with wherever you placed the AppImage:
@@ -56,8 +56,8 @@ To make the game appear in your application menu, create `~/.local/share/applica
 ```ini
 [Desktop Entry]
 Type=Application
-Name=UO Outlands
-Exec=/path/to/UO-Outlands-x86_64.AppImage
+Name=Ultima Online: Outlands
+Exec=/path/to/Ultima-Online-Outlands-x86_64.AppImage
 Icon=uooutlands
 Categories=Game;
 ```
@@ -82,4 +82,4 @@ The host system needs `tar`. The build uses the bundled `zenity` runtime when po
 
 ## Disclaimer
 
-This project is not affiliated with, endorsed by, or associated with Ultima Online or the UO Outlands private server in any way.
+This project is not affiliated with, endorsed by, or associated with Ultima Online or the Ultima Online: Outlands private server in any way.

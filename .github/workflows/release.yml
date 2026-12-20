@@ -68,7 +68,8 @@ jobs:
             echo "Computed version is not valid semver: $version"
             exit 1
           fi
-          appimage_name="${release_name_prefix}-${version}-${release_arch}.AppImage"
+          source constants/project.conf
+          appimage_name="${appimage_file_name}-${version}-${release_arch}.AppImage"
           echo "value=${version}" >> "$GITHUB_OUTPUT"
           echo "appimage_name=${appimage_name}" >> "$GITHUB_OUTPUT"
 
@@ -110,16 +111,16 @@ jobs:
           fi
           export APPIMAGE_EXTRACT_AND_RUN=1
           source settings.conf
-          export UPDATE_INFO="gh-releases-zsync|${REPO_OWNER}|${REPO_NAME}|latest|${release_name_prefix}-*-${release_arch}.AppImage.zsync"
+          source constants/project.conf
+          export UPDATE_INFO="gh-releases-zsync|${REPO_OWNER}|${REPO_NAME}|latest|${appimage_file_name}-*-${release_arch}.AppImage.zsync"
           chmod +x build.sh
-          ./build.sh release
+          ./build.sh "release/${APPIMAGE_NAME}"
 
-      - name: Rename and verify AppImage
+      - name: Verify AppImage
         shell: bash
         run: |
           set -euo pipefail
           appimage_name="${{ needs.prepare.outputs.appimage_name }}"
-          mv release/UO-Outlands-x86_64.AppImage "release/${appimage_name}"
           [[ -s "release/${appimage_name}" ]]
           file "release/${appimage_name}" | grep -qiE 'AppImage|ELF'
 
@@ -219,6 +220,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          source constants/project.conf
           version="${{ needs.prepare.outputs.version }}"
           appimage_name="${{ needs.prepare.outputs.appimage_name }}"
           release_files=(
@@ -231,7 +233,7 @@ jobs:
             && release_files+=("signing-key.asc")
           gh release create "${version}" \
             "${release_files[@]}" \
-            --title "UO Outlands AppImage v${version}" \
+            --title "${app_name} AppImage v${version}" \
             --notes-file release-notes.txt
 
       - name: Bump version in repository

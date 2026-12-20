@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the UO Outlands AppImage
+# Builds the Ultima Online: Outlands AppImage
 #
 # Requirements on the host machine
 #   wget or curl, tar (required)
@@ -27,10 +27,6 @@ source "$SETTINGS_PATH"
 # shellcheck disable=SC1090
 source "$PROJECT_CONSTANTS_PATH"
 
-: "${appimage_file_name:=UO-Outlands}"
-: "${app_id:=uooutlands}"
-: "${release_arch:=x86_64}"
-: "${release_version:=0.0.0}"
 # Allow the caller to override the version without touching settings.conf
 [[ -n "${RELEASE_VERSION:-}" ]] && release_version="$RELEASE_VERSION"
 
@@ -74,7 +70,7 @@ trap 'rm -rf "$STAGING_DIR"' EXIT
 ICON_DEST="$STAGING_DIR/${app_id}.png"
 ICON_DEST_HICOLOR="$STAGING_DIR/usr/share/icons/hicolor/256x256/apps/${app_id}.png"
 
-# Candidate URLs for the UO Outlands icon (tried in order)
+# Candidate URLs for the Ultima Online: Outlands icon (tried in order)
 ICON_URLS=(
 	"https://uooutlands.com/apple-touch-icon.png"
 	"https://uooutlands.com/favicon-32x32.png"
@@ -130,7 +126,7 @@ copy_library_with_links() {
 	resolved_library_path="$(readlink -f "$library_path")"
 
 	cp -a "$resolved_library_path" "$library_dir/"
-	if [[ "$resolved_library_path" != "$library_path" ]]; then
+	if [[ "$(basename "$resolved_library_path")" != "$(basename "$library_path")" ]]; then
 		cp -a "$library_path" "$library_dir/"
 	fi
 }
@@ -156,21 +152,9 @@ bundle_zenity() {
 
 	while IFS= read -r library_path; do
 		[[ -n "$library_path" ]] || continue
-		case "$library_path" in
-			/lib*/ld-linux-*|/lib*/libc.so.*|/lib*/libm.so.*|/lib*/libpthread.so.*|/lib*/libdl.so.*|/lib*/librt.so.*)
-				continue
-				;;
-		esac
 		copy_library_with_links "$library_path" "$library_dir"
 	done < <(
-		ldd "$zenity_path" \
-			| awk '/=> \/|^\s*\// {
-				for (field_index = 1; field_index <= NF; field_index++) {
-					if ($field_index ~ /^\//) {
-						print $field_index
-					}
-				}
-			}'
+		ldd "$zenity_path" | grep -o '/[^ ]*'
 	)
 
 	for module_root in /usr/lib64 /usr/lib /usr/lib/x86_64-linux-gnu; do
@@ -204,7 +188,6 @@ set -euo pipefail
 APPDIR="${APPDIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 ZENITY_LIB_DIR="$APPDIR/usr/lib/uooutlands-zenity"
 
-export LD_LIBRARY_PATH="$ZENITY_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas"
 export GI_TYPELIB_PATH="$APPDIR/usr/lib/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}"
 export GIO_MODULE_DIR="$APPDIR/usr/lib/gio/modules"
@@ -212,7 +195,12 @@ export GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"
 export GST_PLUGIN_SYSTEM_PATH="$APPDIR/usr/lib/gstreamer-1.0"
 export XDG_DATA_DIRS="$APPDIR/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 
-exec "$APPDIR/usr/libexec/uooutlands/zenity.real" "$@"
+# Host graphics drivers can need a newer C library than the one bundled here
+export GSK_RENDERER=cairo
+
+# The bundled loader and C library let zenity run on hosts with an older glibc
+exec "$ZENITY_LIB_DIR/ld-linux-x86-64.so.2" --library-path "$ZENITY_LIB_DIR" \
+	--argv0 zenity "$APPDIR/usr/libexec/uooutlands/zenity.real" "$@"
 EOF
 	chmod +x "$wrapper_path"
 	print_info "Bundled zenity and GTK runtime files."
@@ -286,8 +274,8 @@ cp "$SCRIPT_DIR"/lang/*.conf "$STAGING_DIR/usr/share/$app_id/lang/"
 # Build the desktop file from the lang files and include a Comment per language
 {
 	base_comment="$(read_lang_key "$SCRIPT_DIR/lang/en.conf" app_comment)"
-	printf '[Desktop Entry]\nType=Application\nName=Ultima Online: Outlands\n'
-	printf 'GenericName=Ultima Online: Outlands\n'
+	printf '[Desktop Entry]\nType=Application\nName=%s\n' "$app_name"
+	printf 'GenericName=%s\n' "$app_name"
 	printf 'Comment=%s\n' "$base_comment"
 	printf 'Exec=AppRun\nIcon=uooutlands\n'
 	printf 'Categories=Game;RolePlaying;\n'
@@ -314,7 +302,7 @@ mkdir -p "$STAGING_DIR/usr/share/metainfo"
 	printf '<?xml version="1.0" encoding="UTF-8"?>\n'
 	printf '<component type="desktop-application">\n'
 	printf '  <id>com.uooutlands.UOOutlands</id>\n'
-	printf '  <name>UO Outlands</name>\n'
+	printf '  <name>%s</name>\n' "$app_name"
 	printf '  <summary>%s</summary>\n' "$local_summary"
 	printf '  <description><p>%s</p></description>\n' "$local_summary"
 	printf '  <launchable type="desktop-id">uooutlands.desktop</launchable>\n'
@@ -326,31 +314,6 @@ mkdir -p "$STAGING_DIR/usr/share/metainfo"
 	printf '  </releases>\n'
 	printf '</component>\n'
 } > "$STAGING_DIR/usr/share/metainfo/com.uooutlands.UOOutlands.appdata.xml"
-
-# Inject the bundled curl binary so the AppImage can download without system dependencies
-if [[ -f "$CURL_BUNDLE" ]]; then
-	mkdir -p "$STAGING_DIR/usr/bin"
-	cp "$CURL_BUNDLE" "$STAGING_DIR/usr/bin/curl"
-	chmod +x "$STAGING_DIR/usr/bin/curl"
-	print_info "Bundled curl injected into staging."
-
-	# Bundle CA certificates alongside curl so HTTPS works without system certs.
-	ca_cert_source=""
-	for _ca in /etc/ssl/certs/ca-certificates.crt \
-				/etc/pki/tls/certs/ca-bundle.crt \
-				/etc/ssl/ca-bundle.pem \
-				/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem; do
-		[[ -f "$_ca" ]] && { ca_cert_source="$_ca"; break; }
-	done
-	if [[ -n "$ca_cert_source" ]]; then
-		mkdir -p "$STAGING_DIR/etc/ssl/certs"
-		cp "$ca_cert_source" "$STAGING_DIR/etc/ssl/certs/ca-certificates.crt"
-		print_info "Bundled CA certificates from: $ca_cert_source"
-	else
-		echo "  WARNING: No CA certificate bundle found on this machine."
-		echo "           HTTPS downloads inside the AppImage may fail."
-	fi
-fi
 
 print_info "Staging dir: $STAGING_DIR"
 
@@ -365,7 +328,7 @@ fi
 if [[ ! -f "$APPIMAGETOOL" ]]; then
 	print_info "Downloading appimagetool…"
 	fetch_url "$APPIMAGETOOL_URL" "$APPIMAGETOOL"
-	file "$APPIMAGETOOL" | grep -qiE 'ELF|AppImage' \
+	grep -qiE 'ELF|AppImage' <<< "$(file "$APPIMAGETOOL")" \
 		|| { rm -f "$APPIMAGETOOL"; echo "ERROR: appimagetool download is not a valid binary."; exit $EXIT_ERROR; }
 	verify_sha256 "$APPIMAGETOOL" "$appimagetool_sha256" \
 		|| { rm -f "$APPIMAGETOOL"; echo "ERROR: appimagetool hash mismatch. Update appimagetool_sha256 in constants/project.conf to upgrade."; exit $EXIT_ERROR; }
@@ -382,7 +345,7 @@ fi
 if [[ ! -f "$RUNTIME" ]]; then
 	print_info "Downloading AppImage runtime…"
 	fetch_url "$RUNTIME_URL" "$RUNTIME"
-	file "$RUNTIME" | grep -qi 'ELF' \
+	grep -qi 'ELF' <<< "$(file "$RUNTIME")" \
 		|| { rm -f "$RUNTIME"; echo "ERROR: runtime download is not a valid ELF binary."; exit $EXIT_ERROR; }
 	verify_sha256 "$RUNTIME" "$runtime_sha256" \
 		|| { rm -f "$RUNTIME"; echo "ERROR: runtime hash mismatch. Update runtime_sha256 in constants/project.conf to upgrade."; exit $EXIT_ERROR; }
@@ -416,6 +379,31 @@ else
 	print_info "Already cached: $("$CURL_BUNDLE" --version | head -1 | cut -d' ' -f1-3)"
 fi
 
+# Inject the bundled curl binary so the AppImage can download without system dependencies
+if [[ -f "$CURL_BUNDLE" ]]; then
+	mkdir -p "$STAGING_DIR/usr/bin"
+	cp "$CURL_BUNDLE" "$STAGING_DIR/usr/bin/curl"
+	chmod +x "$STAGING_DIR/usr/bin/curl"
+	print_info "Bundled curl injected into staging."
+
+	# Bundle CA certificates alongside curl so HTTPS works without system certs.
+	ca_cert_source=""
+	for _ca in /etc/ssl/certs/ca-certificates.crt \
+				/etc/pki/tls/certs/ca-bundle.crt \
+				/etc/ssl/ca-bundle.pem \
+				/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem; do
+		[[ -f "$_ca" ]] && { ca_cert_source="$_ca"; break; }
+	done
+	if [[ -n "$ca_cert_source" ]]; then
+		mkdir -p "$STAGING_DIR/etc/ssl/certs"
+		cp "$ca_cert_source" "$STAGING_DIR/etc/ssl/certs/ca-certificates.crt"
+		print_info "Bundled CA certificates from: $ca_cert_source"
+	else
+		echo "  WARNING: No CA certificate bundle found on this machine."
+		echo "           HTTPS downloads inside the AppImage may fail."
+	fi
+fi
+
 # = Icon =====================================================================
 
 print_step "Preparing icon"
@@ -427,7 +415,7 @@ if [[ ! -f "$ICON_DEST" ]]; then
 	for url in "${ICON_URLS[@]}"; do
 		if fetch_url "$url" "$ICON_DEST" 2>/dev/null; then
 			# Verify the downloaded file is actually an image.
-			if file "$ICON_DEST" 2>/dev/null | grep -qiE 'PNG|JPEG|image data'; then
+			if grep -qiE 'PNG|JPEG|image data' <<< "$(file "$ICON_DEST" 2>/dev/null)"; then
 				print_info "Downloaded icon from: $url"
 				icon_is_valid=true
 				break

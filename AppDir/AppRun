@@ -1,5 +1,5 @@
 #!/bin/bash
-# UO Outlands AppImage runtime
+# Ultima Online: Outlands AppImage runtime
 #
 # On first run it downloads GE-Proton and the Outlands installer and walks the user through setup
 # On later runs it launches the installed game directly
@@ -51,7 +51,7 @@ readonly EXIT_SUCCESS=0
 readonly EXIT_ERROR=1
 readonly BYTES_PER_MB=1048576
 
-readonly APP_NAME="${app_name:-UO Outlands}"
+readonly APP_NAME="$app_name"
 readonly PROTON_VER="${proton_version:-GE-Proton10-16}"
 readonly _proton_base="https://github.com/GloriousEggroll/proton-ge-custom"
 readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER}/${PROTON_VER}.tar.gz}"
@@ -63,8 +63,6 @@ DATA_DIR="${UOOUTLANDS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/${data_dir
 readonly PROTON_DIR="$DATA_DIR/proton/$PROTON_VER"
 readonly COMPATDATA_DIR="$DATA_DIR/compatdata"
 readonly PREFIX_DIR="$COMPATDATA_DIR/pfx"
-readonly LEGACY_PREFIX_DIR="$DATA_DIR/prefix"
-readonly LEGACY_INSTALLER_PATH="$DATA_DIR/Outlands-Installer.exe"
 readonly INSTALLER_PATH="$DATA_DIR/Outlands.exe"
 readonly GAME_EXE="$PREFIX_DIR/drive_c/Program Files (x86)/Ultima Online Outlands/Outlands.exe"
 readonly LOCK_DIR="$DATA_DIR/.lock"
@@ -85,7 +83,7 @@ LAUNCH_NOTICE_FEED_PID=""
 # = Utilities ================================================================
 
 has_command() { command -v "$1" &>/dev/null; }
-write_log()  { printf "${dim}[UO Outlands]${reset} %s\n" "$*" >&2; }
+write_log()  { printf "${dim}[%s]${reset} %s\n" "$APP_NAME" "$*" >&2; }
 
 # Load the lang file matching the system locale, falling back to English
 _load_lang() {
@@ -217,7 +215,7 @@ _acquire_lock() {
 _is_windows_executable() {
 	local path="$1"
 	if has_command file; then
-		file "$path" 2>/dev/null | grep -qiE 'PE32|PE32\+|MS-DOS executable|DOS executable'
+		grep -qiE 'PE32|PE32\+|MS-DOS executable|DOS executable' <<< "$(file "$path" 2>/dev/null)"
 		return $?
 	fi
 
@@ -235,7 +233,7 @@ _validate_proton_tarball() {
 	local path="$1"
 	[[ -s "$path" ]] || die "$(translate_string error_proton_archive_empty "$path")"
 	# Checking magic bytes is enough since reading the full index on a 700 MB archive is slow
-	file "$path" 2>/dev/null | grep -qi "gzip compressed" \
+	grep -qi "gzip compressed" <<< "$(file "$path" 2>/dev/null)" \
 		|| die "$(translate_string error_proton_archive_invalid "$path")"
 }
 
@@ -759,7 +757,7 @@ _install_proton() {
 
 	_download_file \
 		"$PROTON_URL" "$tarball" \
-		"$(translate_string app_setup_title)" \
+		"$(translate_string app_setup_title "$APP_NAME")" \
 		"$(translate_string message_downloading_proton "$PROTON_VER")"
 
 	_validate_proton_tarball "$tarball"
@@ -809,8 +807,8 @@ _setup_proton_env() {
 _install_game() {
 	mkdir -p "$DATA_DIR"
 	_check_free_space "$DATA_DIR" "$MIN_FREE_MB"
-	rm -rf "$PROTON_DIR" "$COMPATDATA_DIR" "$LEGACY_PREFIX_DIR"
-	rm -f "$INSTALLER_PATH" "$LEGACY_INSTALLER_PATH" "$DATA_DIR/proton-download.tar.gz"
+	rm -rf "$PROTON_DIR" "$COMPATDATA_DIR"
+	rm -f "$INSTALLER_PATH" "$DATA_DIR/proton-download.tar.gz"
 	mkdir -p "$DATA_DIR/proton"
 
 	_status_begin
@@ -819,12 +817,12 @@ _install_game() {
 	_setup_proton_env
 
 	# Download the Outlands setup executable
-	rm -f "$INSTALLER_PATH" "$LEGACY_INSTALLER_PATH"
-	_status_phase 55 75 "$(translate_string message_downloading_game)"
+	rm -f "$INSTALLER_PATH"
+	_status_phase 55 75 "$(translate_string message_downloading_game "$APP_NAME")"
 	_download_file \
 		"$OUTLANDS_URL" "$INSTALLER_PATH" \
-		"$(translate_string app_setup_title)" \
-		"$(translate_string message_downloading_game)"
+		"$(translate_string app_setup_title "$APP_NAME")" \
+		"$(translate_string message_downloading_game "$APP_NAME")"
 	_validate_downloaded_launcher "$INSTALLER_PATH"
 
 	# Initialise the Wine prefix without extra setup popups
@@ -859,7 +857,7 @@ main() {
 				;;
 			--help|-h)
 				printf '%s\n' \
-					"$(translate_string help_usage)" \
+					"$(translate_string help_usage "$(basename "${APPIMAGE:-$0}")")" \
 					"" \
 						"  $(translate_string help_opt_reinstall)" \
 						"              $(translate_string help_opt_reinstall_note)" \
@@ -877,17 +875,12 @@ main() {
 	[[ "$download_tool" != "none" ]] \
 		|| die "$(translate_string error_no_downloader)"
 
-	# Migrate older downloads that used the temporary Outlands-Installer.exe name
-	if [[ ! -f "$INSTALLER_PATH" && -f "$LEGACY_INSTALLER_PATH" ]]; then
-		mv -f "$LEGACY_INSTALLER_PATH" "$INSTALLER_PATH"
-	fi
-
 	if $do_reinstall; then
 		write_log "Reinstall requested, removing Wine prefix and GE-Proton."
 		rm -rf "$PREFIX_DIR"
 		rm -rf "$PROTON_DIR"
-		rm -rf "$COMPATDATA_DIR" "$LEGACY_PREFIX_DIR"
-		rm -f  "$INSTALLER_PATH" "$LEGACY_INSTALLER_PATH"
+		rm -rf "$COMPATDATA_DIR"
+		rm -f  "$INSTALLER_PATH"
 	fi
 
 	# If the launcher already exists, skip the full install and launch via Wine
