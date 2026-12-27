@@ -434,7 +434,8 @@ _launch_target() {
 	_start_launching_notice
 	write_log "Launching: $target"
 
-	"$PROTON" run "$target" > "$launch_log" 2>&1 &
+	# Run from the target's own folder so it doesn't scatter files elsewhere
+	( cd "$(dirname "$target")" && exec "$PROTON" run "$target" ) > "$launch_log" 2>&1 &
 	launch_pid=$!
 
 	while (( elapsed < 600 )); do
@@ -800,6 +801,7 @@ _setup_proton_env() {
 	export WINEDEBUG="-all"
 	export WINEESYNC=1
 	export WINEFSYNC=1
+
 }
 
 # = Game installation ========================================================
@@ -883,23 +885,25 @@ main() {
 		rm -f  "$INSTALLER_PATH"
 	fi
 
-	# If the launcher already exists, skip the full install and launch via Wine
-	if [[ -f "$INSTALLER_PATH" ]]; then
-		if [[ ! -d "$PROTON_DIR" ]]; then
+	# Prefer the installed launcher inside the prefix. It keeps itself and the
+	# game files patched, so it only prompts when there is a real update.
+	# The downloaded copy in $DATA_DIR is a frozen snapshot from install time;
+	# launching it every time made it "update" itself on every start.
+	local launch_target
+	if [[ -f "$GAME_EXE" ]]; then
+		launch_target="$GAME_EXE"
+		if [[ ! -x "$PROTON_DIR/proton" ]]; then
 			_status_begin
 			_install_proton
 		fi
-		_setup_proton_env
-		_status_phase 95 99 "$(translate_string app_launching)"
-		_status_phase_progress 0 "$(translate_string message_preparing_wine)"
-		_status_end
-		_launch_target "$INSTALLER_PATH"
-		exit $EXIT_SUCCESS
-	fi
-
-	local launch_target="$GAME_EXE"
-
-	if [[ ! -f "$GAME_EXE" ]]; then
+	elif [[ -f "$INSTALLER_PATH" ]]; then
+		# Setup was downloaded but the game never got installed: resume it
+		launch_target="$INSTALLER_PATH"
+		if [[ ! -x "$PROTON_DIR/proton" ]]; then
+			_status_begin
+			_install_proton
+		fi
+	else
 		_install_game
 		launch_target="$INSTALLER_PATH"
 	fi
