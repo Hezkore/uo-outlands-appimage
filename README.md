@@ -35,8 +35,8 @@ Each release also has a `-portable` AppImage. It keeps its data in an `Ultima-On
 - Keep the AppImage in its own folder, such as `~/Games/Outlands/`. The data folder needs a few GB.
 - Move the AppImage and its data folder together. If you move only the AppImage, the next launch starts a fresh install.
 - A newer portable AppImage dropped into the same folder keeps the install, because the data folder name has no version in it.
-- If an install already exists in `~/.local/share/uooutlands/` and there is no data folder yet, the portable version keeps using the existing install. To switch, move `~/.local/share/uooutlands` to `Ultima-Online-Outlands-data` next to the AppImage.
-- If the AppImage's folder is not writable, it falls back to `~/.local/share/uooutlands/`.
+- It does not use an existing install in `~/.local/share/uooutlands/`. To bring one along, move that folder next to the AppImage and rename it to `Ultima-Online-Outlands-data`.
+- The folder must be writable, otherwise the AppImage shows an error and stops.
 
 To build it yourself, run `PORTABLE=1 ./build.sh`.
 
