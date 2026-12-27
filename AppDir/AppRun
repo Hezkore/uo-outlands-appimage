@@ -753,6 +753,7 @@ _install_proton() {
 	fi
 
 	local tarball="$DATA_DIR/proton-download.tar.gz"
+	mkdir -p "$DATA_DIR/proton"
 
 	_status_phase 0 45 "$(translate_string message_downloading_proton "$PROTON_VER")"
 
