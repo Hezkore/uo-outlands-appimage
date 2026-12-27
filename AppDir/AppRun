@@ -52,9 +52,9 @@ readonly EXIT_ERROR=1
 readonly BYTES_PER_MB=1048576
 
 readonly APP_NAME="$app_name"
-readonly PROTON_VER="${proton_version:-GE-Proton10-16}"
+readonly PROTON_VER="${proton_version:-GE-Proton11-12-x86_64}"
 readonly _proton_base="https://github.com/GloriousEggroll/proton-ge-custom"
-readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER}/${PROTON_VER}.tar.gz}"
+readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER%-x86_64}/${PROTON_VER}.tar.gz}"
 readonly OUTLANDS_URL="${outlands_url:-https://patch.uooutlands.com/download}"
 
 # Allow the user to override the data directory via environment variable
