@@ -57,8 +57,7 @@ readonly _proton_base="https://github.com/GloriousEggroll/proton-ge-custom"
 readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER%-x86_64}/${PROTON_VER}.tar.gz}"
 readonly OUTLANDS_URL="${outlands_url:-https://patch.uooutlands.com/download}"
 
-# Portable builds keep their data next to the AppImage. The folder name has no
-# version in it, so replacing the AppImage with a newer one keeps the install
+# Portable builds keep their data next to the AppImage
 if [[ "${data_dir_mode:-standard}" == "portable" ]]; then
 	default_data_dir="$(dirname "${APPIMAGE:-$APPDIR}")/${appimage_file_name}-data"
 else
