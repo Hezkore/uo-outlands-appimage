@@ -18,7 +18,8 @@ This AppImage handles all of that so you can go from zero to playing with one fi
 
 On first run the AppImage checks that the machine is x86_64, that the data directory is writable, and that enough disk space is available. It then downloads GE Proton and the official Outlands launcher, verifies both files, sets up a dedicated compatdata directory, applies the needed Wine override, and starts the launcher.
 
-Later runs go straight to launch using the same data directory.
+Later runs go straight to the installed game using the same data directory.\
+Keep the default install folder in the Outlands setup, otherwise the AppImage will not find the game and starts the setup again.
 
 The default data directory is `~/.local/share/uooutlands/`\
 To use a different location, set `UOOUTLANDS_DATA_DIR` before launch:

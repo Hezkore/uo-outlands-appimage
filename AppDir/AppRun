@@ -52,9 +52,9 @@ readonly EXIT_ERROR=1
 readonly BYTES_PER_MB=1048576
 
 readonly APP_NAME="$app_name"
-readonly PROTON_VER="${proton_version:-GE-Proton10-16}"
+readonly PROTON_VER="${proton_version:-GE-Proton11-12-x86_64}"
 readonly _proton_base="https://github.com/GloriousEggroll/proton-ge-custom"
-readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER}/${PROTON_VER}.tar.gz}"
+readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER%-x86_64}/${PROTON_VER}.tar.gz}"
 readonly OUTLANDS_URL="${outlands_url:-https://patch.uooutlands.com/download}"
 
 # Pick the data directory (GE-Proton, Wine prefix, game files)
@@ -459,7 +459,8 @@ _launch_target() {
 	_start_launching_notice
 	write_log "Launching: $target"
 
-	"$PROTON" run "$target" > "$launch_log" 2>&1 &
+	# Run from the target's own folder so it doesn't scatter files elsewhere
+	( cd "$(dirname "$target")" && exec "$PROTON" run "$target" ) > "$launch_log" 2>&1 &
 	launch_pid=$!
 
 	while (( elapsed < 600 )); do
@@ -777,6 +778,7 @@ _install_proton() {
 	fi
 
 	local tarball="$DATA_DIR/proton-download.tar.gz"
+	mkdir -p "$DATA_DIR/proton"
 
 	_status_phase 0 45 "$(translate_string message_downloading_proton "$PROTON_VER")"
 
@@ -825,6 +827,7 @@ _setup_proton_env() {
 	export WINEDEBUG="-all"
 	export WINEESYNC=1
 	export WINEFSYNC=1
+
 }
 
 # = Game installation ========================================================
@@ -908,23 +911,25 @@ main() {
 		rm -f  "$INSTALLER_PATH"
 	fi
 
-	# If the launcher already exists, skip the full install and launch via Wine
-	if [[ -f "$INSTALLER_PATH" ]]; then
-		if [[ ! -d "$PROTON_DIR" ]]; then
+	# Prefer the installed launcher inside the prefix. It keeps itself and the
+	# game files patched, so it only prompts when there is a real update.
+	# The downloaded copy in $DATA_DIR is a frozen snapshot from install time;
+	# launching it every time made it "update" itself on every start.
+	local launch_target
+	if [[ -f "$GAME_EXE" ]]; then
+		launch_target="$GAME_EXE"
+		if [[ ! -x "$PROTON_DIR/proton" ]]; then
 			_status_begin
 			_install_proton
 		fi
-		_setup_proton_env
-		_status_phase 95 99 "$(translate_string app_launching)"
-		_status_phase_progress 0 "$(translate_string message_preparing_wine)"
-		_status_end
-		_launch_target "$INSTALLER_PATH"
-		exit $EXIT_SUCCESS
-	fi
-
-	local launch_target="$GAME_EXE"
-
-	if [[ ! -f "$GAME_EXE" ]]; then
+	elif [[ -f "$INSTALLER_PATH" ]]; then
+		# Setup was downloaded but the game never got installed: resume it
+		launch_target="$INSTALLER_PATH"
+		if [[ ! -x "$PROTON_DIR/proton" ]]; then
+			_status_begin
+			_install_proton
+		fi
+	else
 		_install_game
 		launch_target="$INSTALLER_PATH"
 	fi
