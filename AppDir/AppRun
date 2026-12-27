@@ -57,8 +57,33 @@ readonly _proton_base="https://github.com/GloriousEggroll/proton-ge-custom"
 readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER}/${PROTON_VER}.tar.gz}"
 readonly OUTLANDS_URL="${outlands_url:-https://patch.uooutlands.com/download}"
 
-# Allow the user to override the data directory via environment variable
-DATA_DIR="${UOOUTLANDS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/${data_dir_name:-uooutlands}}"
+# Pick the data directory (GE-Proton, Wine prefix, game files)
+# UOOUTLANDS_DATA_DIR always wins. Standard builds use the XDG data dir.
+# Portable builds (data_dir_mode=portable, set by build.sh) use a
+# "<name>-data" folder next to the AppImage. That name has no version in it,
+# so a newer AppImage dropped into the same folder keeps the install.
+# A portable build still uses an existing XDG install when no folder exists
+# next to it (no surprise multi-GB re-download), and falls back to XDG when
+# the AppImage's folder is not writable
+_default_data_dir() {
+	local xdg_dir="${XDG_DATA_HOME:-$HOME/.local/share}/${data_dir_name:-uooutlands}"
+	if [[ "${data_dir_mode:-standard}" == "portable" && -n "${APPIMAGE:-}" ]]; then
+		local appimage_dir beside_dir
+		appimage_dir="$(dirname "$APPIMAGE")"
+		beside_dir="$appimage_dir/${appimage_file_name:-uooutlands}-data"
+		if [[ -d "$beside_dir" ]]; then
+			printf '%s\n' "$beside_dir"; return
+		fi
+		if [[ -d "$xdg_dir/compatdata" ]]; then
+			printf '%s\n' "$xdg_dir"; return
+		fi
+		if [[ -w "$appimage_dir" ]]; then
+			printf '%s\n' "$beside_dir"; return
+		fi
+	fi
+	printf '%s\n' "$xdg_dir"
+}
+DATA_DIR="${UOOUTLANDS_DATA_DIR:-$(_default_data_dir)}"
 
 readonly PROTON_DIR="$DATA_DIR/proton/$PROTON_VER"
 readonly COMPATDATA_DIR="$DATA_DIR/compatdata"

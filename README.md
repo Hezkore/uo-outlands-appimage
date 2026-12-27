@@ -27,6 +27,18 @@ To use a different location, set `UOOUTLANDS_DATA_DIR` before launch:
 UOOUTLANDS_DATA_DIR=/path/to/uooutlands ./Ultima-Online-Outlands-x86_64.AppImage
 ```
 
+### Portable version
+
+Each release also has a `-portable` AppImage. It keeps its data in an `Ultima-Online-Outlands-data` folder next to the AppImage instead of `~/.local/share/uooutlands/`, so the whole install lives in one place you can move or delete.
+
+- Keep the AppImage in its own folder, such as `~/Games/Outlands/`. The data folder needs a few GB.
+- Move the AppImage and its data folder together. If you move only the AppImage, the next launch starts a fresh install.
+- A newer portable AppImage dropped into the same folder keeps the install, because the data folder name has no version in it.
+- If an install already exists in `~/.local/share/uooutlands/` and there is no data folder yet, the portable version keeps using the existing install. To switch, move `~/.local/share/uooutlands` to `Ultima-Online-Outlands-data` next to the AppImage.
+- If the AppImage's folder is not writable, it falls back to `~/.local/share/uooutlands/`.
+
+To build it yourself, run `PORTABLE=1 ./build.sh`.
+
 ## Install
 
 Download the latest `Ultima-Online-Outlands-x86_64.AppImage` from [Releases](https://github.com/Hezkore/uo-outlands-appimage/releases/latest).
