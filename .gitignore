@@ -5,12 +5,12 @@ docs/
 *.AppImage
 appimagetool-*.AppImage
 runtime-x86_64
+bundled-curl
 *.exe
 *.pdb
 *.o
 *.obj
 *.lst
-AppDir/uooutlands.png
 AppDir/uooutlands.desktop
 AppDir/usr/
 local_*.conf
@@ -19,12 +19,7 @@ local_*.cfg
 /dev/
 .editorconfig
 .github/*
-!.github/dependabot.yml
 !.github/workflows
-.github/workflows/*
-!.github/workflows/bump-tool.yml
-!.github/workflows/release.yml
-!.github/workflows/rollback.yml
 .vscode/
 .idea/
 *.swp

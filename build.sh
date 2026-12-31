@@ -3,7 +3,6 @@
 #
 # Requirements on the host machine
 #   wget or curl, tar (required)
-#   ImageMagick (convert) required if icon download fails
 #
 # Usage
 #   chmod +x build.sh && ./build.sh [OUTPUT_PATH]
@@ -54,14 +53,14 @@ else
 fi
 
 APPIMAGETOOL="$OUT_DIR/appimagetool-x86_64.AppImage"
-APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${appimagetool_version}/appimagetool-x86_64.AppImage"
 
 RUNTIME="$OUT_DIR/runtime-x86_64"
-RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64"
+RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/${runtime_version}/runtime-x86_64"
 
 # Static curl binary bundled into the AppImage so it has a download tool at runtime
 CURL_BUNDLE="$OUT_DIR/bundled-curl"
-CURL_BUNDLE_URL="https://github.com/moparisthebest/static-curl/releases/latest/download/curl-amd64"
+CURL_BUNDLE_URL="https://github.com/moparisthebest/static-curl/releases/download/${curl_bundle_version}/curl-amd64"
 
 # The staging dir lives inside OUT_DIR and is cleaned up on exit
 STAGING_DIR="$OUT_DIR/.staging"
@@ -69,13 +68,6 @@ trap 'rm -rf "$STAGING_DIR"' EXIT
 
 ICON_DEST="$STAGING_DIR/${app_id}.png"
 ICON_DEST_HICOLOR="$STAGING_DIR/usr/share/icons/hicolor/256x256/apps/${app_id}.png"
-
-# Candidate URLs for the Ultima Online: Outlands icon (tried in order)
-ICON_URLS=(
-	"https://uooutlands.com/apple-touch-icon.png"
-	"https://uooutlands.com/favicon-32x32.png"
-	"https://uooutlands.com/favicon.png"
-)
 
 # = Helpers ==================================================================
 
@@ -117,6 +109,17 @@ verify_sha256() {
 	[[ "$actual" == "$expected" ]]
 }
 
+# Get a build tool, and accept only the exact file that constants/project.conf names
+fetch_tool() {
+	local path="$1" url="$2" sha256="$3"
+	verify_sha256 "$path" "$sha256" && return
+	print_info "Downloading $url"
+	fetch_url "$url" "$path"
+	verify_sha256 "$path" "$sha256" \
+		|| { rm -f "$path"; echo "ERROR: $url does not match its SHA-256 in constants/project.conf."; exit $EXIT_ERROR; }
+	chmod +x "$path"
+}
+
 copy_library_with_links() {
 	local library_path="$1"
 	local library_dir="$2"
@@ -132,7 +135,7 @@ copy_library_with_links() {
 }
 
 bundle_zenity() {
-	local zenity_path library_dir module_root wrapper_path
+	local zenity_path library_dir library_path c_library_dir module_root wrapper_path
 	local -a library_roots=()
 
 	command -v zenity >/dev/null 2>&1 || {
@@ -156,6 +159,13 @@ bundle_zenity() {
 	done < <(
 		ldd "$zenity_path" | grep -o '/[^ ]*'
 	)
+
+	# Graphics libraries on older hosts ask for these parts of the C library, and only
+	# the parts that belong to the bundled C library work with it
+	c_library_dir="$(dirname "$(ldd "$zenity_path" | awk '/libc\.so\.6/ {print $3}')")"
+	for library_path in "$c_library_dir"/lib{anl,dl,nss_compat,nss_dns,nss_files,pthread,resolv,rt,util}.so.[0-9]; do
+		copy_library_with_links "$library_path" "$library_dir"
+	done
 
 	for module_root in /usr/lib64 /usr/lib /usr/lib/x86_64-linux-gnu; do
 		[[ -d "$module_root" ]] && library_roots+=("$module_root")
@@ -317,134 +327,43 @@ mkdir -p "$STAGING_DIR/usr/share/metainfo"
 
 print_info "Staging dir: $STAGING_DIR"
 
-# = appimagetool =============================================================
+# = Tools ====================================================================
 
-print_step "Checking appimagetool"
-
-if [[ -f "$APPIMAGETOOL" ]] && ! verify_sha256 "$APPIMAGETOOL" "$appimagetool_sha256"; then
-	print_info "Cached appimagetool hash mismatch, re-downloading…"
-	rm -f "$APPIMAGETOOL"
-fi
-if [[ ! -f "$APPIMAGETOOL" ]]; then
-	print_info "Downloading appimagetool…"
-	fetch_url "$APPIMAGETOOL_URL" "$APPIMAGETOOL"
-	grep -qiE 'ELF|AppImage' <<< "$(file "$APPIMAGETOOL")" \
-		|| { rm -f "$APPIMAGETOOL"; echo "ERROR: appimagetool download is not a valid binary."; exit $EXIT_ERROR; }
-	verify_sha256 "$APPIMAGETOOL" "$appimagetool_sha256" \
-		|| { rm -f "$APPIMAGETOOL"; echo "ERROR: appimagetool hash mismatch. Update appimagetool_sha256 in constants/project.conf to upgrade."; exit $EXIT_ERROR; }
-	chmod +x "$APPIMAGETOOL"
-	print_info "appimagetool downloaded."
-else
-	print_info "appimagetool already present, skipping download."
-fi
-
-if [[ -f "$RUNTIME" ]] && ! verify_sha256 "$RUNTIME" "$runtime_sha256"; then
-	print_info "Cached runtime hash mismatch, re-downloading…"
-	rm -f "$RUNTIME"
-fi
-if [[ ! -f "$RUNTIME" ]]; then
-	print_info "Downloading AppImage runtime…"
-	fetch_url "$RUNTIME_URL" "$RUNTIME"
-	grep -qi 'ELF' <<< "$(file "$RUNTIME")" \
-		|| { rm -f "$RUNTIME"; echo "ERROR: runtime download is not a valid ELF binary."; exit $EXIT_ERROR; }
-	verify_sha256 "$RUNTIME" "$runtime_sha256" \
-		|| { rm -f "$RUNTIME"; echo "ERROR: runtime hash mismatch. Update runtime_sha256 in constants/project.conf to upgrade."; exit $EXIT_ERROR; }
-	print_info "Runtime downloaded."
-else
-	print_info "Runtime already present, skipping download."
-fi
+print_step "Getting the build tools"
+fetch_tool "$APPIMAGETOOL" "$APPIMAGETOOL_URL" "$appimagetool_sha256"
+fetch_tool "$RUNTIME" "$RUNTIME_URL" "$runtime_sha256"
+fetch_tool "$CURL_BUNDLE" "$CURL_BUNDLE_URL" "$curl_bundle_sha256"
 
 print_step "Bundling curl"
 
-if [[ -f "$CURL_BUNDLE" ]] && ! verify_sha256 "$CURL_BUNDLE" "$curl_bundle_sha256"; then
-	print_info "Cached bundled-curl hash mismatch, re-downloading…"
-	rm -f "$CURL_BUNDLE"
-fi
-if [[ ! -f "$CURL_BUNDLE" ]]; then
-	print_info "Downloading static curl to bundle into the AppImage…"
-	if fetch_url "$CURL_BUNDLE_URL" "$CURL_BUNDLE.tmp" 2>/dev/null \
-			&& [[ -s "$CURL_BUNDLE.tmp" ]]; then
-		verify_sha256 "$CURL_BUNDLE.tmp" "$curl_bundle_sha256" \
-			|| { rm -f "$CURL_BUNDLE.tmp"; echo "ERROR: bundled-curl hash mismatch. Update curl_bundle_sha256 in constants/project.conf to upgrade."; exit $EXIT_ERROR; }
-		mv "$CURL_BUNDLE.tmp" "$CURL_BUNDLE"
-		chmod +x "$CURL_BUNDLE"
-		print_info "Bundled: $("$CURL_BUNDLE" --version | head -1)"
-	else
-		rm -f "$CURL_BUNDLE.tmp"
-		echo ""
-		echo "  WARNING: Could not download static curl for bundling."
-		echo "           The AppImage will require curl or wget on the user's system."
-	fi
-else
-	print_info "Already cached: $("$CURL_BUNDLE" --version | head -1 | cut -d' ' -f1-3)"
-fi
-
 # Inject the bundled curl binary so the AppImage can download without system dependencies
-if [[ -f "$CURL_BUNDLE" ]]; then
-	mkdir -p "$STAGING_DIR/usr/bin"
-	cp "$CURL_BUNDLE" "$STAGING_DIR/usr/bin/curl"
-	chmod +x "$STAGING_DIR/usr/bin/curl"
-	print_info "Bundled curl injected into staging."
+mkdir -p "$STAGING_DIR/usr/bin"
+cp "$CURL_BUNDLE" "$STAGING_DIR/usr/bin/curl"
+chmod +x "$STAGING_DIR/usr/bin/curl"
+print_info "Bundled curl injected into staging."
 
-	# Bundle CA certificates alongside curl so HTTPS works without system certs.
-	ca_cert_source=""
-	for _ca in /etc/ssl/certs/ca-certificates.crt \
-				/etc/pki/tls/certs/ca-bundle.crt \
-				/etc/ssl/ca-bundle.pem \
-				/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem; do
-		[[ -f "$_ca" ]] && { ca_cert_source="$_ca"; break; }
-	done
-	if [[ -n "$ca_cert_source" ]]; then
-		mkdir -p "$STAGING_DIR/etc/ssl/certs"
-		cp "$ca_cert_source" "$STAGING_DIR/etc/ssl/certs/ca-certificates.crt"
-		print_info "Bundled CA certificates from: $ca_cert_source"
-	else
-		echo "  WARNING: No CA certificate bundle found on this machine."
-		echo "           HTTPS downloads inside the AppImage may fail."
-	fi
+# Bundle CA certificates alongside curl so HTTPS works without system certs.
+ca_cert_source=""
+for _ca in /etc/ssl/certs/ca-certificates.crt \
+			/etc/pki/tls/certs/ca-bundle.crt \
+			/etc/ssl/ca-bundle.pem \
+			/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem; do
+	[[ -f "$_ca" ]] && { ca_cert_source="$_ca"; break; }
+done
+if [[ -n "$ca_cert_source" ]]; then
+	mkdir -p "$STAGING_DIR/etc/ssl/certs"
+	cp "$ca_cert_source" "$STAGING_DIR/etc/ssl/certs/ca-certificates.crt"
+	print_info "Bundled CA certificates from: $ca_cert_source"
+else
+	echo "  WARNING: No CA certificate bundle found on this machine."
+	echo "           HTTPS downloads inside the AppImage may fail."
 fi
 
 # = Icon =====================================================================
 
 print_step "Preparing icon"
 
-if [[ ! -f "$ICON_DEST" ]]; then
-	icon_is_valid=false
-
-	print_info "Trying to download icon from official sources…"
-	for url in "${ICON_URLS[@]}"; do
-		if fetch_url "$url" "$ICON_DEST" 2>/dev/null; then
-			# Verify the downloaded file is actually an image.
-			if grep -qiE 'PNG|JPEG|image data' <<< "$(file "$ICON_DEST" 2>/dev/null)"; then
-				print_info "Downloaded icon from: $url"
-				icon_is_valid=true
-				break
-			fi
-			# Not a valid image. Discard it and try the next URL.
-			rm -f "$ICON_DEST"
-		fi
-	done
-
-	if ! $icon_is_valid; then
-		print_info "Could not download an icon from any known URL."
-		if command -v convert &>/dev/null; then
-			print_info "Generating placeholder icon with ImageMagick…"
-			convert -size 256x256 \
-				gradient:"#1a0905-#4a200e" \
-				-fill "#c8a84b" -stroke "#1a0905" -strokewidth 2 \
-				-font "DejaVu-Sans-Bold" -pointsize 32 \
-				-gravity center -annotate 0 "UO\nOutlands" \
-				"$ICON_DEST"
-			print_info "Placeholder icon created at: AppDir/uooutlands.png"
-		else
-			echo "ERROR: Icon download failed and ImageMagick is not installed."
-			echo "       Place a 256x256 PNG at AppDir/uooutlands.png and re-run."
-			exit $EXIT_ERROR
-		fi
-	fi
-else
-	print_info "Icon already present, skipping."
-fi
+cp "$SCRIPT_DIR/data/icons/${app_id}.png" "$ICON_DEST"
 
 # Copy icon into the standard XDG hicolor tree so desktop environments pick it up
 mkdir -p "$(dirname "$ICON_DEST_HICOLOR")"

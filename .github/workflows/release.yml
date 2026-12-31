@@ -1,6 +1,13 @@
 name: Make release
 
+# This has to work for years with nobody looking after it
+# GitHub retires actions and Ubuntu versions, so it uses no actions, and builds in Docker
+
 on:
+  # Early every Friday, but not on the hour, when GitHub may drop scheduled runs
+  schedule:
+    - cron: "5 0 * * 5"
+      timezone: "Europe/Stockholm"
   workflow_dispatch:
     inputs:
       major:
@@ -23,190 +30,121 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
+concurrency: release
+
 jobs:
   prepare:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.value }}
-      appimage_name: ${{ steps.version.outputs.appimage_name }}
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Reject no-op release
-        if: inputs.major == 0 && inputs.minor == 0 && inputs.patch == 0
-        run: |
-          echo "All version bumps are 0, nothing to release"
-          exit 1
+      - name: Get the project
+        run: git clone --branch "$GITHUB_REF_NAME" "https://github.com/${GITHUB_REPOSITORY}" .
 
       - name: Compute version
         id: version
         env:
-          INPUT_MAJOR: ${{ inputs.major }}
-          INPUT_MINOR: ${{ inputs.minor }}
-          INPUT_PATCH: ${{ inputs.patch }}
-        shell: bash
+          BUMP_MAJOR: ${{ inputs.major || 0 }}
+          BUMP_MINOR: ${{ github.event_name == 'schedule' && 1 || inputs.minor }}
+          BUMP_PATCH: ${{ inputs.patch || 0 }}
         run: |
-          set -euo pipefail
           source settings.conf
-          IFS='.' read -r current_major current_minor current_patch <<< "$release_version"
-          new_major=$(( current_major + INPUT_MAJOR ))
-          if [[ "$INPUT_MAJOR" -gt 0 ]]; then
-            new_minor=0
-            new_patch=0
-          elif [[ "$INPUT_MINOR" -gt 0 ]]; then
-            new_minor=$(( current_minor + INPUT_MINOR ))
-            new_patch=0
-          else
-            new_minor=$(( current_minor + INPUT_MINOR ))
-            new_patch=$(( current_patch + INPUT_PATCH ))
+          # A failed release has no tag, which counts as a change, so the next Friday makes up for it
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]] \
+            && git diff --quiet "$release_version" HEAD -- AppDir build.sh constants data lang; then
+            echo "The AppImage has not changed since ${release_version}, nothing to release"
+            exit 0
           fi
-          version="${new_major}.${new_minor}.${new_patch}"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Computed version is not valid semver: $version"
+          IFS='.' read -r major minor patch <<< "$release_version"
+          if (( BUMP_MAJOR > 0 )); then
+            version="$(( major + BUMP_MAJOR )).0.0"
+          elif (( BUMP_MINOR > 0 )); then
+            version="${major}.$(( minor + BUMP_MINOR )).0"
+          elif (( BUMP_PATCH > 0 )); then
+            version="${major}.${minor}.$(( patch + BUMP_PATCH ))"
+          else
+            echo "All version bumps are 0, nothing to release"
             exit 1
           fi
-          source constants/project.conf
-          appimage_name="${appimage_file_name}-${version}-${release_arch}.AppImage"
+          echo "Releasing ${version}"
           echo "value=${version}" >> "$GITHUB_OUTPUT"
-          echo "appimage_name=${appimage_name}" >> "$GITHUB_OUTPUT"
 
-  build:
+  release:
     needs: prepare
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Install build tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends file tar wget zenity zsync
-
-      - name: Build AppImage
-        env:
-          REPO_OWNER: ${{ github.repository_owner }}
-          REPO_NAME: ${{ github.event.repository.name }}
-          APPIMAGE_NAME: ${{ needs.prepare.outputs.appimage_name }}
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          if [[ -n "${GPG_PRIVATE_KEY:-}" ]]; then
-            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
-            sign_key=$(gpg --list-secret-keys --with-colons \
-              | awk -F: '/^fpr/{print $10; exit}')
-            export SIGN_KEY="$sign_key"
-            gpg --export --armor "$sign_key" > release/signing-key.asc
-            printf '%s\n' "$sign_key" > release/fingerprint.txt
-          fi
-          export APPIMAGE_EXTRACT_AND_RUN=1
-          source settings.conf
-          source constants/project.conf
-          export UPDATE_INFO="gh-releases-zsync|${REPO_OWNER}|${REPO_NAME}|latest|${appimage_file_name}-*-${release_arch}.AppImage.zsync"
-          chmod +x build.sh
-          ./build.sh "release/${APPIMAGE_NAME}"
-
-      - name: Verify AppImage
-        shell: bash
-        run: |
-          set -euo pipefail
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
-          [[ -s "release/${appimage_name}" ]]
-          file "release/${appimage_name}" | grep -qiE 'AppImage|ELF'
-
-      - name: Generate checksums and zsync
-        shell: bash
-        run: |
-          set -euo pipefail
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
-          cd release
-          sha256sum "${appimage_name}" \
-            | awk '{print $1 " " $2}' \
-            > "${appimage_name}.sha256"
-          sha256sum -c "${appimage_name}.sha256"
-          zsyncmake -C \
-            -u "https://github.com/${{ github.repository_owner }}/${{ github.event.repository.name }}/releases/latest/download/${appimage_name}" \
-            -o "${appimage_name}.zsync" \
-            "${appimage_name}"
-          sha256sum "${appimage_name}.zsync" \
-            | awk '{print $1 " " $2}' \
-            > "${appimage_name}.zsync.sha256"
-
-      - name: Upload AppImage
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-appimage
-          path: |
-            release/${{ needs.prepare.outputs.appimage_name }}
-            release/${{ needs.prepare.outputs.appimage_name }}.sha256
-
-      - name: Upload signing files
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-signing
-          if-no-files-found: ignore
-          path: |
-            release/signing-key.asc
-            release/fingerprint.txt
-
-      - name: Upload zsync
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-zsync
-          path: |
-            release/${{ needs.prepare.outputs.appimage_name }}.zsync
-            release/${{ needs.prepare.outputs.appimage_name }}.zsync.sha256
-
-  publish:
-    needs: [prepare, build]
-    runs-on: ubuntu-24.04
+    if: needs.prepare.outputs.version != ''
+    runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Get the project
+        run: git clone --branch "$GITHUB_REF_NAME" "https://github.com/${GITHUB_REPOSITORY}" .
 
-      - name: Download artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: release-*
-          merge-multiple: true
-
-      - name: Verify checksums
-        shell: bash
+      # An older Ubuntu makes it run on the most systems, and in Docker that Ubuntu stays the same
+      - name: Build AppImage
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
         run: |
-          set -euo pipefail
-          sha256sum -c "${{ needs.prepare.outputs.appimage_name }}.sha256"
-          sha256sum -c "${{ needs.prepare.outputs.appimage_name }}.zsync.sha256"
+          source settings.conf
+          source constants/project.conf
+          export APPIMAGE_NAME="${appimage_file_name}-${RELEASE_VERSION}-${release_arch}.AppImage"
+          export UPDATE_INFO="gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|latest|${appimage_file_name}-*-${release_arch}.AppImage.zsync"
+          echo "APPIMAGE_NAME=${APPIMAGE_NAME}" >> "$GITHUB_ENV"
+          mkdir release
+          docker run --rm --volume "$PWD:/project" --workdir /project \
+            --env APPIMAGE_EXTRACT_AND_RUN --env APPIMAGE_NAME --env GITHUB_REPOSITORY --env GPG_PASSPHRASE \
+            --env GPG_PRIVATE_KEY --env RELEASE_VERSION --env UPDATE_INFO \
+            ubuntu:24.04 bash -euo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends binutils ca-certificates file gnupg wget xxd zenity zsync
+              if [[ -n "$GPG_PRIVATE_KEY" ]]; then
+                gpg --batch --import <<< "$GPG_PRIVATE_KEY"
+                SIGN_KEY=$(gpg --list-secret-keys --with-colons | awk -F: "/^fpr/ && !seen++ {print \$10}")
+                export SIGN_KEY
+                echo "$SIGN_KEY" > release/fingerprint.txt
+                gpg --export --armor "$SIGN_KEY" > release/signing-key.asc
+              fi
+              ./build.sh "release/$APPIMAGE_NAME"
+              cd release
+              zsyncmake -C -o "$APPIMAGE_NAME.zsync" \
+                -u "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$APPIMAGE_NAME" "$APPIMAGE_NAME"'
+
+      - name: Verify AppImage
+        working-directory: ${{ runner.temp }}
+        run: |
+          "${GITHUB_WORKSPACE}/release/${APPIMAGE_NAME}" --appimage-extract > /dev/null
+          export APPDIR="$PWD/squashfs-root"
+          "$APPDIR/AppRun" --help
+          "$APPDIR/usr/bin/zenity" --version
+          "$APPDIR/usr/bin/curl" --version
+
+      - name: Generate checksums
+        working-directory: release
+        run: |
+          for file in "$APPIMAGE_NAME" "${APPIMAGE_NAME}.zsync"; do
+            sha256sum "$file" | awk '{print $1 " " $2}' > "${file}.sha256"
+            sha256sum -c "${file}.sha256"
+          done
 
       - name: Write release notes
-        shell: bash
+        working-directory: release
         run: |
-          set -euo pipefail
-          version="${{ needs.prepare.outputs.version }}"
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
-          appimage_hash=$(cut -d' ' -f1 "${appimage_name}.sha256")
-          zsync_hash=$(cut -d' ' -f1 "${appimage_name}.zsync.sha256")
           {
-            printf '**SHA256** for `%s`\n```\n%s  %s\n```\n' \
-              "$appimage_name" "$appimage_hash" "$appimage_name"
-            printf '\n**SHA256** for `%s`\n```\n%s  %s\n```\n' \
-              "${appimage_name}.zsync" "$zsync_hash" "${appimage_name}.zsync"
-            if [[ -s fingerprint.txt ]]; then
-              fingerprint=$(cat fingerprint.txt)
-              printf '\n**GPG fingerprint:** `%s`\n' "$fingerprint"
+            for file in "$APPIMAGE_NAME" "${APPIMAGE_NAME}.zsync"; do
+              printf '**SHA256** for `%s`\n```\n%s  %s\n```\n\n' \
+                "$file" "$(cut -d' ' -f1 "${file}.sha256")" "$file"
+            done
+            if [[ -f fingerprint.txt ]]; then
+              printf '**GPG fingerprint:** `%s`\n' "$(cat fingerprint.txt)"
               printf '\nThe signature is embedded in the AppImage and verified'
               printf ' automatically by AppImage installers.\n'
               printf 'Import the signing key once to enable verification:\n'
@@ -216,36 +154,19 @@ jobs:
 
       - name: Publish GitHub release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
           source constants/project.conf
-          version="${{ needs.prepare.outputs.version }}"
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
-          release_files=(
-            "${appimage_name}"
-            "${appimage_name}.sha256"
-            "${appimage_name}.zsync"
-            "${appimage_name}.zsync.sha256"
-          )
-          [[ -f signing-key.asc ]] \
-            && release_files+=("signing-key.asc")
-          gh release create "${version}" \
-            "${release_files[@]}" \
-            --title "${app_name} AppImage v${version}" \
-            --notes-file release-notes.txt
-
-      - name: Bump version in repository
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ needs.prepare.outputs.version }}"
-          sed -i "s/^release_version=.*/release_version=${version}/" settings.conf
+          sed -i "s/^release_version=.*/release_version=${RELEASE_VERSION}/" settings.conf
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add settings.conf
-          git commit -m "Bump version to ${version}"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
+          # A failed release that runs again has the version already
+          git diff --quiet settings.conf || git commit -m "Bump version to ${RELEASE_VERSION}" settings.conf
+          gh auth setup-git
           git push origin "HEAD:${GITHUB_REF_NAME}"
-
+          shopt -s nullglob
+          gh release create "$RELEASE_VERSION" \
+            "release/${APPIMAGE_NAME}"* release/*.asc \
+            --target "$(git rev-parse HEAD)" \
+            --title "${app_name} AppImage v${RELEASE_VERSION}" \
+            --notes-file release/release-notes.txt
