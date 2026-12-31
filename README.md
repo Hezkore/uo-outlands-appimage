@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://uooutlands.com/apple-touch-icon.png" alt="Ultima Online: Outlands logo" width="128" height="128">
+  <img src="./data/icons/uooutlands.png" alt="Ultima Online: Outlands logo" width="128" height="128">
 </p>
 
 <h1 align="center">Ultima Online: Outlands AppImage</h1>
