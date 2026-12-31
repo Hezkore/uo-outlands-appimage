@@ -58,7 +58,8 @@ readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VE
 readonly OUTLANDS_URL="${outlands_url:-https://patch.uooutlands.com/download}"
 
 # Allow the user to override the data directory via environment variable
-DATA_DIR="${UOOUTLANDS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/${data_dir_name:-uooutlands}}"
+# It has to be absolute, since the game starts from its own folder
+DATA_DIR="$(realpath -ms -- "${UOOUTLANDS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/${data_dir_name:-uooutlands}}")"
 
 readonly PROTON_DIR="$DATA_DIR/proton/$PROTON_VER"
 readonly COMPATDATA_DIR="$DATA_DIR/compatdata"
@@ -802,7 +803,6 @@ _setup_proton_env() {
 	export WINEDEBUG="-all"
 	export WINEESYNC=1
 	export WINEFSYNC=1
-
 }
 
 # = Game installation ========================================================

@@ -1,86 +1,86 @@
-# Ultima Online: Outlands AppImage
+<p align="center">
+  <img src="https://uooutlands.com/apple-touch-icon.png" alt="Ultima Online: Outlands logo" width="128" height="128">
+</p>
 
-A Linux AppImage for [Ultima Online: Outlands](https://uooutlands.com), a free Ultima Online shard.\
-On first run it downloads GE Proton and the official Outlands launcher and keeps everything in one self-contained directory.
+<h1 align="center">Ultima Online: Outlands AppImage</h1>
+<p align="center">A Linux AppImage for <a href="https://uooutlands.com">Ultima Online: Outlands</a>, a free Ultima Online shard.<br>
+Goes great with <a href="https://github.com/Hezkore/appimage-installer">AppImage Installer</a>!</p>
 
-No manual Wine setup, no scattered files, just run the AppImage and play.
+<p align="center">
+  <a href="https://github.com/GloriousEggroll/proton-ge-custom">
+    <img src="https://img.shields.io/badge/Runs%20with-GE--Proton-4a86cf" alt="GE-Proton">
+  </a>
+  <a href="https://appimage.org">
+    <img src="https://img.shields.io/badge/Platform-Linux%20x86__64-ffbc00" alt="Linux x86_64">
+  </a>
+  <a href="https://www.buymeacoffee.com/hezkore">
+    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Donate-ffdd00?logo=buymeacoffee&logoColor=white" alt="Donate">
+  </a>
+</p>
 
-[![Donate](https://img.buymeacoffee.com/button-api/?text=Donate%20&emoji=%F0%9F%91%BE&slug=hezkore&button_colour=FFDD00&font_colour=000000&font_family=Inter&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/hezkore)
+<p align="center">
+  <a href="https://github.com/Hezkore/uo-outlands-appimage/releases/latest"><b>Download Here!</b></a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Hezkore/appimage-installer/main/media/demo_install.png" alt="Ultima Online: Outlands in AppImage Installer, ready to install">
+</p>
 
 ## Why
 
-Outlands is a Windows game client.\
-Getting it running on Linux normally means installing a specific Wine or Proton version yourself, pointing it at the launcher, and figuring out the right overrides.
+Outlands is a Windows game.\
+To play it on Linux you normally install the right version of Wine or Proton yourself, start the launcher with it and find the settings that the game needs.
 
-This AppImage handles all of that so you can go from zero to playing with one file.
+This AppImage does all of that for you.\
+Download one file, open it and play.
 
 ## How
 
-On first run the AppImage checks that the machine is x86_64, that the data directory is writable, and that enough disk space is available. It then downloads GE Proton and the official Outlands launcher, verifies both files, sets up a dedicated compatdata directory, applies the needed Wine override, and starts the launcher.
+### The first start
 
-Later runs go straight to the installed game using the same data directory.\
-Keep the default install folder in the Outlands setup, otherwise the AppImage will not find the game and starts the setup again.
+The first time you open it, it downloads GE-Proton, which runs Windows games on Linux, and the official Outlands launcher.\
+After that, the AppImage opens the launcher directly.
 
-The default data directory is `~/.local/share/uooutlands/`\
-To use a different location, set `UOOUTLANDS_DATA_DIR` before launch:
+### Your files
 
-```bash
-UOOUTLANDS_DATA_DIR=/path/to/uooutlands ./Ultima-Online-Outlands-x86_64.AppImage
+The game, the launcher and GE-Proton are all in one folder, `~/.local/share/uooutlands/`.\
+The folder needs a few GB.\
+To use another folder, set `UOOUTLANDS_DATA_DIR` when you start the game:
+
+```sh
+UOOUTLANDS_DATA_DIR=~/Games/Outlands ./Ultima-Online-Outlands-*.AppImage
+```
+
+### Starting over
+
+If the game no longer starts, use `--reinstall`.\
+It deletes the installed game, with your settings, and downloads everything again:
+
+```sh
+./Ultima-Online-Outlands-*.AppImage --reinstall
 ```
 
 ## Install
 
-Download the latest `Ultima-Online-Outlands-x86_64.AppImage` from [Releases](https://github.com/Hezkore/uo-outlands-appimage/releases/latest).
+Open the AppImage with [AppImage Installer](https://github.com/Hezkore/appimage-installer).\
+It adds the game to your application menu and keeps the AppImage updated.
 
-<details open>
-<summary>Automatic</summary>
-<br>
+Or make it executable and run it:
 
-Use [AppImage Installer](https://github.com/Hezkore/appimage-installer) to install, integrate, and keep the AppImage updated.\
-It handles the desktop entry, icon, and future updates automatically.
-
-</details>
-
-<details>
-<summary>Manual</summary>
-<br>
-
-Make the AppImage executable and run it:
-
-```bash
-chmod +x Ultima-Online-Outlands-x86_64.AppImage
-./Ultima-Online-Outlands-x86_64.AppImage
+```sh
+chmod +x Ultima-Online-Outlands-*.AppImage
+./Ultima-Online-Outlands-*.AppImage
 ```
-
-To make the game appear in your application menu, create `~/.local/share/applications/uooutlands.desktop`, replacing the path with wherever you placed the AppImage:
-
-```ini
-[Desktop Entry]
-Type=Application
-Name=Ultima Online: Outlands
-Exec=/path/to/Ultima-Online-Outlands-x86_64.AppImage
-Icon=uooutlands
-Categories=Game;
-```
-
-To update, download the new AppImage from [Releases](https://github.com/Hezkore/uo-outlands-appimage/releases/latest) and replace the old file. The desktop entry does not need to change as long as the path stays the same.
-
-Without [AppImage Installer](https://github.com/Hezkore/appimage-installer) there are no automatic update checks, the icon will not appear in the launcher unless your desktop environment picks it up on its own, and you manage the file and desktop entry yourself.
-
-</details>
 
 ## Building
 
-Clone the repository and run the build script:
+You need `tar`, and `curl` or `wget`.\
+Install `zenity` too, since the build puts it in the AppImage to show the setup windows.
 
-```bash
-git clone https://github.com/Hezkore/uo-outlands-appimage.git
-cd uo-outlands-appimage
-./build.sh
-```
-
-The host system needs `tar`. The build uses the bundled `zenity` runtime when possible and falls back to terminal output when no GUI dialog can be shown.
+Steps:
+ 1. Clone using `git clone https://github.com/Hezkore/uo-outlands-appimage`
+ 2. Run `./build.sh`
 
 ## Disclaimer
 
-This project is not affiliated with, endorsed by, or associated with Ultima Online or the Ultima Online: Outlands private server in any way.
+This project has no relationship with, and is not endorsed by, Ultima Online or Ultima Online: Outlands.
