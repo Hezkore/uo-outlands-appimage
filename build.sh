@@ -11,6 +11,9 @@
 #   OUTPUT_PATH  Optional path for the resulting AppImage
 #                Can be a directory (AppImage placed inside it) or a full file path
 #                Defaults to the project root
+#
+#   PORTABLE=1   Build the portable variant, which keeps its data in a folder
+#                next to the AppImage instead of ~/.local/share
 
 set -euo pipefail
 
@@ -30,6 +33,16 @@ source "$PROJECT_CONSTANTS_PATH"
 # Allow the caller to override the version without touching settings.conf
 [[ -n "${RELEASE_VERSION:-}" ]] && release_version="$RELEASE_VERSION"
 
+# Portable builds get a "-portable" suffix after the arch, so update globs
+# for one variant never match the other variant's files
+if [[ "${PORTABLE:-0}" == "1" ]]; then
+	data_dir_mode=portable
+	variant_suffix="-portable"
+else
+	data_dir_mode=standard
+	variant_suffix=""
+fi
+
 readonly EXIT_SUCCESS=0
 readonly EXIT_ERROR=1
 
@@ -39,7 +52,7 @@ if [[ $# -ge 1 && -n "$1" ]]; then
 	if [[ -d "$1" ]]; then
 		# Caller passed an existing directory
 		OUT_DIR="$(realpath "$1")"
-		OUTPUT="$OUT_DIR/${appimage_file_name}-x86_64.AppImage"
+		OUTPUT="$OUT_DIR/${appimage_file_name}-x86_64${variant_suffix}.AppImage"
 	else
 		# Caller passed a full file path (parent dir must exist)
 		output_dir="$(dirname "$1")"
@@ -50,7 +63,7 @@ if [[ $# -ge 1 && -n "$1" ]]; then
 	fi
 else
 	OUT_DIR="$SCRIPT_DIR"
-	OUTPUT="$OUT_DIR/${appimage_file_name}-x86_64.AppImage"
+	OUTPUT="$OUT_DIR/${appimage_file_name}-x86_64${variant_suffix}.AppImage"
 fi
 
 APPIMAGETOOL="$OUT_DIR/appimagetool-x86_64.AppImage"
@@ -268,6 +281,7 @@ cp -a "$APPDIR" "$STAGING_DIR"
 chmod +x "$STAGING_DIR/AppRun"
 mkdir -p "$STAGING_DIR/usr/share/$app_id"
 cp "$PROJECT_CONSTANTS_PATH" "$STAGING_DIR/usr/share/$app_id/project.conf"
+printf '\ndata_dir_mode=%s\n' "$data_dir_mode" >> "$STAGING_DIR/usr/share/$app_id/project.conf"
 mkdir -p "$STAGING_DIR/usr/share/$app_id/lang"
 cp "$SCRIPT_DIR"/lang/*.conf "$STAGING_DIR/usr/share/$app_id/lang/"
 
@@ -476,6 +490,7 @@ echo "║                  Build complete!                         ║"
 echo "╠══════════════════════════════════════════════════════════╣"
 printf  "║  %-56s ║\n" "Dir:    $OUT_DIR"
 printf  "║  %-56s ║\n" "Output: $(basename "$OUTPUT")"
+printf  "║  %-56s ║\n" "Data:   $data_dir_mode"
 echo "╚══════════════════════════════════════════════════════════╝"
 
 exit $EXIT_SUCCESS

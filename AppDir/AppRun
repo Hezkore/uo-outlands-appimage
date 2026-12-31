@@ -57,8 +57,15 @@ readonly _proton_base="https://github.com/GloriousEggroll/proton-ge-custom"
 readonly PROTON_URL="${proton_url:-${_proton_base}/releases/download/${PROTON_VER%-x86_64}/${PROTON_VER}.tar.gz}"
 readonly OUTLANDS_URL="${outlands_url:-https://patch.uooutlands.com/download}"
 
+# Portable builds keep their data next to the AppImage
+if [[ "${data_dir_mode:-standard}" == "portable" ]]; then
+	default_data_dir="$(dirname "${APPIMAGE:-$APPDIR}")/${appimage_file_name}-data"
+else
+	default_data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/${data_dir_name:-uooutlands}"
+fi
+
 # Allow the user to override the data directory via environment variable
-DATA_DIR="${UOOUTLANDS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/${data_dir_name:-uooutlands}}"
+DATA_DIR="${UOOUTLANDS_DATA_DIR:-$default_data_dir}"
 
 readonly PROTON_DIR="$DATA_DIR/proton/$PROTON_VER"
 readonly COMPATDATA_DIR="$DATA_DIR/compatdata"
@@ -172,7 +179,8 @@ die() {
 
 _ensure_dir() {
 	local path="$1"
-	mkdir -p "$path"
+	mkdir -p "$path" 2>/dev/null \
+		|| die "$(translate_string error_dir_not_writable "$path")"
 	chmod 700 "$path" 2>/dev/null || true
 }
 

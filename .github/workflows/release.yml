@@ -30,7 +30,8 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.value }}
-      appimage_name: ${{ steps.version.outputs.appimage_name }}
+      standard_name: ${{ steps.version.outputs.standard_name }}
+      portable_name: ${{ steps.version.outputs.portable_name }}
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -69,15 +70,25 @@ jobs:
             exit 1
           fi
           source constants/project.conf
-          appimage_name="${appimage_file_name}-${version}-${release_arch}.AppImage"
+          # The portable suffix goes after the arch so each variant's
+          # update glob (*-x86_64.AppImage vs *-x86_64-portable.AppImage)
+          # can never match the other variant's files
           echo "value=${version}" >> "$GITHUB_OUTPUT"
-          echo "appimage_name=${appimage_name}" >> "$GITHUB_OUTPUT"
+          echo "standard_name=${appimage_file_name}-${version}-${release_arch}.AppImage" >> "$GITHUB_OUTPUT"
+          echo "portable_name=${appimage_file_name}-${version}-${release_arch}-portable.AppImage" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    strategy:
+      matrix:
+        variant: [standard, portable]
+    env:
+      VARIANT: ${{ matrix.variant }}
+      APPIMAGE_NAME: ${{ matrix.variant == 'portable' && needs.prepare.outputs.portable_name || needs.prepare.outputs.standard_name }}
+      VARIANT_SUFFIX: ${{ matrix.variant == 'portable' && '-portable' || '' }}
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -93,7 +104,6 @@ jobs:
         env:
           REPO_OWNER: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.event.repository.name }}
-          APPIMAGE_NAME: ${{ needs.prepare.outputs.appimage_name }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
@@ -112,7 +122,8 @@ jobs:
           export APPIMAGE_EXTRACT_AND_RUN=1
           source settings.conf
           source constants/project.conf
-          export UPDATE_INFO="gh-releases-zsync|${REPO_OWNER}|${REPO_NAME}|latest|${appimage_file_name}-*-${release_arch}.AppImage.zsync"
+          export UPDATE_INFO="gh-releases-zsync|${REPO_OWNER}|${REPO_NAME}|latest|${appimage_file_name}-*-${release_arch}${VARIANT_SUFFIX}.AppImage.zsync"
+          if [[ "$VARIANT" == "portable" ]]; then export PORTABLE=1; fi
           chmod +x build.sh
           ./build.sh "release/${APPIMAGE_NAME}"
 
@@ -120,7 +131,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
+          appimage_name="$APPIMAGE_NAME"
           [[ -s "release/${appimage_name}" ]]
           file "release/${appimage_name}" | grep -qiE 'AppImage|ELF'
 
@@ -128,7 +139,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
+          appimage_name="$APPIMAGE_NAME"
           cd release
           sha256sum "${appimage_name}" \
             | awk '{print $1 " " $2}' \
@@ -145,12 +156,14 @@ jobs:
       - name: Upload AppImage
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: release-appimage
+          name: release-appimage-${{ matrix.variant }}
           path: |
-            release/${{ needs.prepare.outputs.appimage_name }}
-            release/${{ needs.prepare.outputs.appimage_name }}.sha256
+            release/${{ env.APPIMAGE_NAME }}
+            release/${{ env.APPIMAGE_NAME }}.sha256
 
+      # Both variants are signed with the same key, so upload it once
       - name: Upload signing files
+        if: matrix.variant == 'standard'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-signing
@@ -162,10 +175,10 @@ jobs:
       - name: Upload zsync
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: release-zsync
+          name: release-zsync-${{ matrix.variant }}
           path: |
-            release/${{ needs.prepare.outputs.appimage_name }}.zsync
-            release/${{ needs.prepare.outputs.appimage_name }}.zsync.sha256
+            release/${{ env.APPIMAGE_NAME }}.zsync
+            release/${{ env.APPIMAGE_NAME }}.zsync.sha256
 
   publish:
     needs: [prepare, build]
@@ -188,22 +201,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sha256sum -c "${{ needs.prepare.outputs.appimage_name }}.sha256"
-          sha256sum -c "${{ needs.prepare.outputs.appimage_name }}.zsync.sha256"
+          for name in "${{ needs.prepare.outputs.standard_name }}" "${{ needs.prepare.outputs.portable_name }}"; do
+            sha256sum -c "${name}.sha256"
+            sha256sum -c "${name}.zsync.sha256"
+          done
 
       - name: Write release notes
         shell: bash
         run: |
           set -euo pipefail
-          version="${{ needs.prepare.outputs.version }}"
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
-          appimage_hash=$(cut -d' ' -f1 "${appimage_name}.sha256")
-          zsync_hash=$(cut -d' ' -f1 "${appimage_name}.zsync.sha256")
+          standard_name="${{ needs.prepare.outputs.standard_name }}"
+          portable_name="${{ needs.prepare.outputs.portable_name }}"
           {
-            printf '**SHA256** for `%s`\n```\n%s  %s\n```\n' \
-              "$appimage_name" "$appimage_hash" "$appimage_name"
-            printf '\n**SHA256** for `%s`\n```\n%s  %s\n```\n' \
-              "${appimage_name}.zsync" "$zsync_hash" "${appimage_name}.zsync"
+            printf '`%s` keeps its data in `~/.local/share/uooutlands`.\n' "$standard_name"
+            printf '`%s` keeps its data in a folder next to the AppImage.\n' "$portable_name"
+            for appimage_name in "$standard_name" "$portable_name"; do
+              appimage_hash=$(cut -d' ' -f1 "${appimage_name}.sha256")
+              zsync_hash=$(cut -d' ' -f1 "${appimage_name}.zsync.sha256")
+              printf '\n**SHA256** for `%s`\n```\n%s  %s\n```\n' \
+                "$appimage_name" "$appimage_hash" "$appimage_name"
+              printf '\n**SHA256** for `%s`\n```\n%s  %s\n```\n' \
+                "${appimage_name}.zsync" "$zsync_hash" "${appimage_name}.zsync"
+            done
             if [[ -s fingerprint.txt ]]; then
               fingerprint=$(cat fingerprint.txt)
               printf '\n**GPG fingerprint:** `%s`\n' "$fingerprint"
@@ -222,13 +241,15 @@ jobs:
           set -euo pipefail
           source constants/project.conf
           version="${{ needs.prepare.outputs.version }}"
-          appimage_name="${{ needs.prepare.outputs.appimage_name }}"
-          release_files=(
-            "${appimage_name}"
-            "${appimage_name}.sha256"
-            "${appimage_name}.zsync"
-            "${appimage_name}.zsync.sha256"
-          )
+          release_files=()
+          for appimage_name in "${{ needs.prepare.outputs.standard_name }}" "${{ needs.prepare.outputs.portable_name }}"; do
+            release_files+=(
+              "${appimage_name}"
+              "${appimage_name}.sha256"
+              "${appimage_name}.zsync"
+              "${appimage_name}.zsync.sha256"
+            )
+          done
           [[ -f signing-key.asc ]] \
             && release_files+=("signing-key.asc")
           gh release create "${version}" \
